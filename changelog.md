@@ -1,3 +1,7 @@
+## 2.1.1
+
+Send the login service's internal token when it asks auth to reset a password, ahead of auth requiring one.
+
 ## 2.1.0
 
 Finish migration of login to use the ui-auth lib.
