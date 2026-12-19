@@ -110,7 +110,7 @@ class DefaultUserSessionService implements UserSessionService {
             throw new RuntimeException("Reset link has expired")
         }
         String toPost = gson.toJson(["username": link.username, "tenantGuid": tenantId])
-        singletonClient.post("https://auth.trevorism.com/user/reset", toPost)
+        internalHttpClient.post("https://auth.trevorism.com/user/reset", toPost)
         forgotPasswordLinkRepository.delete(resetId)
     }
 
