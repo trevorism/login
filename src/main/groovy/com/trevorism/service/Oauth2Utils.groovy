@@ -7,6 +7,8 @@ import com.trevorism.model.Oauth2State
 import com.trevorism.model.Oauth2Tokens
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.cookie.Cookie
+import io.micronaut.http.cookie.SameSite
+import io.micronaut.http.netty.cookies.NettyCookie
 import org.apache.hc.client5.http.classic.methods.HttpPost
 import org.apache.hc.client5.http.entity.UrlEncodedFormEntity
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient
@@ -15,10 +17,20 @@ import org.apache.hc.client5.http.impl.classic.HttpClients
 import org.apache.hc.core5.http.NameValuePair
 import org.apache.hc.core5.http.message.BasicNameValuePair
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+
 class Oauth2Utils {
 
     static final Gson gson = new GsonBuilder().disableHtmlEscaping().setDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'").create()
     static final CloseableHttpClient httpClient = HttpClients.createDefault()
+
+    public static final String STATE_COOKIE = "oauth_state"
+    public static final String STATE_COOKIE_PATH = "/api"
+    public static final int STATE_COOKIE_MAX_AGE = 10 * 60
+    private static final int NONCE_BYTES = 32
+    private static final SecureRandom secureRandom = new SecureRandom()
 
     static Oauth2Response requestTokenFromOauthProvider(String tokenUrl, String clientId, String clientSecret, String code, String redirectUri) {
         HttpPost httpPost = new HttpPost(tokenUrl)
@@ -45,6 +57,7 @@ class Oauth2Utils {
         Map claims = oauth2AuthorizationCodeFlow.fetchUserInfo(tokens)
         String username = claims["email"] ?: "Unknown"
         Set<Cookie> cookies = SessionCookieFactory.sessionCookies(token, username, false, null)
+        cookies.add(clearedStateCookie())
 
         String location = handoffLocation(handoffService, token, oauth2State)
         if (!location) {
@@ -85,19 +98,51 @@ class Oauth2Utils {
         return legacyState(decodedState)
     }
 
-    static String encodeState(String returnUrl, String guid) {
-        return encodeState(returnUrl, guid, null, null)
-    }
-
-    static String encodeState(String returnUrl, String guid, String redirectUri, String appState) {
+    static String encodeState(String nonce, String returnUrl, String guid, String redirectUri, String appState) {
         Oauth2State oauth2State = new Oauth2State(
-                nonce: UUID.randomUUID().toString(),
+                nonce: nonce,
                 returnUrl: returnUrl,
                 guid: guid,
                 redirectUri: redirectUri,
                 state: appState)
         String encoded = Base64.urlEncoder.withoutPadding().encodeToString(gson.toJson(oauth2State).getBytes("UTF-8"))
         return URLEncoder.encode(encoded, "UTF-8")
+    }
+
+    static String generateNonce() {
+        byte[] bytes = new byte[NONCE_BYTES]
+        secureRandom.nextBytes(bytes)
+        return Base64.urlEncoder.withoutPadding().encodeToString(bytes)
+    }
+
+    static Cookie stateCookie(String nonce) {
+        return stateCookieWith(nonce, STATE_COOKIE_MAX_AGE)
+    }
+
+    static Cookie clearedStateCookie() {
+        return stateCookieWith("", 0)
+    }
+
+    static boolean isBoundToBrowser(Oauth2State oauth2State, String stateCookie) {
+        String nonce = oauth2State?.nonce
+        if (!nonce || !stateCookie) {
+            return false
+        }
+        return MessageDigest.isEqual(nonce.getBytes(StandardCharsets.UTF_8), stateCookie.getBytes(StandardCharsets.UTF_8))
+    }
+
+    static HttpResponse abandonCallback(Oauth2State oauth2State) {
+        String loginPage = "/" + URLEncoder.encode(oauth2State?.guid ?: "", StandardCharsets.UTF_8)
+        return HttpResponse.redirect(URI.create(loginPage)).cookie(clearedStateCookie())
+    }
+
+    private static Cookie stateCookieWith(String value, int maxAge) {
+        return new NettyCookie(STATE_COOKIE, value)
+                .path(STATE_COOKIE_PATH)
+                .maxAge(maxAge)
+                .secure(true)
+                .httpOnly(true)
+                .sameSite(SameSite.Lax)
     }
 
     private static String urlDecode(String value) {

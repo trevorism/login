@@ -6,9 +6,11 @@ import com.trevorism.service.HandoffService
 import com.trevorism.service.Oauth2AuthorizationCodeFlow
 import com.trevorism.service.RedirectPolicy
 import com.trevorism.service.Oauth2Utils
+import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Controller
+import io.micronaut.http.annotation.CookieValue
 import io.micronaut.http.annotation.Get
 import io.micronaut.http.annotation.QueryValue
 import io.swagger.v3.oas.annotations.Operation
@@ -33,26 +35,33 @@ class GoogleController {
     @Tag(name = "Google Operations")
     @Operation(summary = "Gets a Google login URL")
     @Get(value = "/", produces = MediaType.APPLICATION_JSON)
-    String getGoogleLoginUrl(@QueryValue Optional<String> return_url, @QueryValue Optional<String> redirect_uri,
-                              @QueryValue Optional<String> state) {
+    HttpResponse<String> getGoogleLoginUrl(@QueryValue Optional<String> return_url, @QueryValue Optional<String> redirect_uri,
+                                           @QueryValue Optional<String> state) {
         return getGoogleLoginUrl(null, return_url, redirect_uri, state)
     }
 
     @Tag(name = "Google Operations")
     @Operation(summary = "Gets a Google login URL for a given tenant")
     @Get(value = "/{guid}", produces = MediaType.APPLICATION_JSON)
-    String getGoogleLoginUrl(String guid, @QueryValue Optional<String> return_url, @QueryValue Optional<String> redirect_uri,
-                              @QueryValue Optional<String> state) {
+    HttpResponse<String> getGoogleLoginUrl(String guid, @QueryValue Optional<String> return_url, @QueryValue Optional<String> redirect_uri,
+                                           @QueryValue Optional<String> state) {
         String returnUrl = RedirectPolicy.safeReturnUrl(return_url.orElse(RedirectPolicy.DEFAULT_RETURN_URL))
-        return oauth2AuthorizationCodeFlow.getAuthorizationUrl(guid, returnUrl, redirect_uri.orElse(null), state.orElse(null))
+        String nonce = Oauth2Utils.generateNonce()
+        String authorizationUrl = oauth2AuthorizationCodeFlow.getAuthorizationUrl(nonce, guid, returnUrl, redirect_uri.orElse(null), state.orElse(null))
+        return HttpResponse.ok(authorizationUrl).cookie(Oauth2Utils.stateCookie(nonce))
     }
 
     @Tag(name = "Google Operations")
     @Operation(summary = "Receives oauth2 authorization code callback")
     @Get(value = "/callback", produces = MediaType.APPLICATION_JSON)
-    HttpResponse receiveAuthorizationCodeCallback(@QueryValue String code, @QueryValue String state) {
-        Oauth2Tokens tokens = oauth2AuthorizationCodeFlow.exchangeCodeForProviderToken(code, state)
+    HttpResponse receiveAuthorizationCodeCallback(@QueryValue String code, @QueryValue String state,
+                                                  @CookieValue(Oauth2Utils.STATE_COOKIE) @Nullable String stateCookie) {
         Oauth2State oauth2State = Oauth2Utils.decodeState(state)
+        if (!Oauth2Utils.isBoundToBrowser(oauth2State, stateCookie)) {
+            log.warn("Refused a Google callback whose state is not bound to this browser")
+            return Oauth2Utils.abandonCallback(oauth2State)
+        }
+        Oauth2Tokens tokens = oauth2AuthorizationCodeFlow.exchangeCodeForProviderToken(code, state)
         return Oauth2Utils.convertCodeIntoHttpResponse(oauth2AuthorizationCodeFlow, tokens, oauth2State, handoffService)
     }
 }

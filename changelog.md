@@ -1,3 +1,10 @@
+## 2.2.0
+
+Bind each Google and Microsoft sign-in to the browser that started it. The login URL now
+sets a short-lived state cookie, and the callback finishes the sign-in only when the state
+it receives carries the same value; otherwise it returns to the login page without
+redeeming the code.
+
 ## 2.1.1
 
 Send the login service's internal token when it asks auth to reset a password, ahead of auth requiring one.
