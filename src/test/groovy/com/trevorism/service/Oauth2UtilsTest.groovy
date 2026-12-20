@@ -88,19 +88,37 @@ class Oauth2UtilsTest {
     }
 
     @Test
-    void testAbandonedCallbackReturnsToTheLoginPageOnThisHost() {
-        assert locationOf(Oauth2Utils.abandonCallback(new Oauth2State(guid: "tenant123"))) == "/tenant123"
-        assert locationOf(Oauth2Utils.abandonCallback(new Oauth2State())) == "/"
-        assert locationOf(Oauth2Utils.abandonCallback(null)) == "/"
-        assert locationOf(Oauth2Utils.abandonCallback(new Oauth2State(guid: "//evil.example"))) == "/%2F%2Fevil.example"
+    void testReturnToLoginKeepsTheTenantAndReturnUrl() {
+        Oauth2State state = new Oauth2State(guid: "tenant123", returnUrl: "https://www.trevorism.com/docs")
+
+        assert locationOf(Oauth2Utils.returnToLogin(state, Oauth2Utils.SIGN_IN_EXPIRED)) ==
+                "/tenant123?return_url=https%3A%2F%2Fwww.trevorism.com%2Fdocs&signin_error=expired"
     }
 
     @Test
-    void testAbandonedCallbackClearsTheStateCookie() {
-        HttpResponse response = Oauth2Utils.abandonCallback(new Oauth2State(guid: "tenant123"))
+    void testReturnToLoginKeepsAnAppHandoff() {
+        Oauth2State state = new Oauth2State(guid: "tenant123", returnUrl: "https://trevorism.com",
+                redirectUri: "https://certs.project.trevorism.com/api/auth/callback", state: "app state")
 
-        Cookie cookie = response.getCookies().getAll().find { it.name == Oauth2Utils.STATE_COOKIE }
-        assert cookie.maxAge == 0
+        assert locationOf(Oauth2Utils.returnToLogin(state, Oauth2Utils.SIGN_IN_FAILED)) ==
+                "/authorize?redirect_uri=https%3A%2F%2Fcerts.project.trevorism.com%2Fapi%2Fauth%2Fcallback&state=app+state&tenant=tenant123&signin_error=failed"
+    }
+
+    @Test
+    void testReturnToLoginStaysOnThisHostAndOnThePlatform() {
+        assert locationOf(Oauth2Utils.returnToLogin(new Oauth2State(guid: "//evil.example"), Oauth2Utils.SIGN_IN_EXPIRED)) ==
+                "/%2F%2Fevil.example?return_url=https%3A%2F%2Ftrevorism.com&signin_error=expired"
+        assert locationOf(Oauth2Utils.returnToLogin(new Oauth2State(returnUrl: "https://evil.example"), Oauth2Utils.SIGN_IN_EXPIRED)) ==
+                "/?return_url=https%3A%2F%2Ftrevorism.com&signin_error=expired"
+        assert locationOf(Oauth2Utils.returnToLogin(null, Oauth2Utils.SIGN_IN_CANCELLED)) ==
+                "/?return_url=https%3A%2F%2Ftrevorism.com&signin_error=cancelled"
+    }
+
+    @Test
+    void testReturnToLoginLeavesTheStateCookieAlone() {
+        HttpResponse response = Oauth2Utils.returnToLogin(new Oauth2State(guid: "tenant123"), Oauth2Utils.SIGN_IN_EXPIRED)
+
+        assert !response.getCookies().getAll().find { Cookie cookie -> cookie.name == Oauth2Utils.STATE_COOKIE }
     }
 
     private static String locationOf(HttpResponse response) {

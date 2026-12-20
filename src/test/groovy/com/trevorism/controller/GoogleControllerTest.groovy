@@ -57,7 +57,7 @@ class GoogleControllerTest {
         String nonce = Oauth2Utils.generateNonce()
         String state = Oauth2Utils.encodeState(nonce, RETURN_URL, null, null, null)
 
-        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, nonce)
+        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null, nonce)
 
         assert exchangedCodes == ["code"]
         assert response.header(HttpHeaders.LOCATION) == RETURN_URL
@@ -70,12 +70,12 @@ class GoogleControllerTest {
         List<String> exchangedCodes = []
         String state = Oauth2Utils.encodeState(Oauth2Utils.generateNonce(), RETURN_URL, null, null, null)
 
-        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null)
+        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null, null)
 
         assert exchangedCodes.isEmpty()
-        assert response.header(HttpHeaders.LOCATION) == "/"
+        assert response.header(HttpHeaders.LOCATION) == "/?return_url=https%3A%2F%2Fwww.trevorism.com&signin_error=expired"
         assert !cookieNamed(response, SessionCookieFactory.SESSION_COOKIE)
-        assert cookieNamed(response, Oauth2Utils.STATE_COOKIE).maxAge == 0
+        assert !cookieNamed(response, Oauth2Utils.STATE_COOKIE)
     }
 
     @Test
@@ -83,11 +83,11 @@ class GoogleControllerTest {
         List<String> exchangedCodes = []
         String state = Oauth2Utils.encodeState(Oauth2Utils.generateNonce(), RETURN_URL, "tenant123", null, null)
 
-        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, Oauth2Utils.generateNonce())
+        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null, Oauth2Utils.generateNonce())
 
         assert exchangedCodes.isEmpty()
-        assert response.header(HttpHeaders.LOCATION) == "/tenant123"
+        assert response.header(HttpHeaders.LOCATION) == "/tenant123?return_url=https%3A%2F%2Fwww.trevorism.com&signin_error=expired"
         assert !cookieNamed(response, SessionCookieFactory.SESSION_COOKIE)
-        assert cookieNamed(response, Oauth2Utils.STATE_COOKIE).maxAge == 0
+        assert !cookieNamed(response, Oauth2Utils.STATE_COOKIE)
     }
 }

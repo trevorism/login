@@ -118,6 +118,12 @@ function sameOriginUrlFromNext(next) {
   }
 }
 
+const SIGN_IN_ERRORS = new Map([
+  ['expired', 'Your sign-in expired or was started in another tab. Please try again.'],
+  ['cancelled', 'Sign-in was cancelled.'],
+  ['failed', "We couldn't sign you in with that account."]
+])
+
 export default {
   props: ['guid', 'redirectUri', 'state'],
   name: 'Login',
@@ -126,7 +132,7 @@ export default {
     return {
       username: '',
       password: '',
-      errorMessage: '',
+      errorMessage: SIGN_IN_ERRORS.get(this.$route.query.signin_error) || '',
       disabled: false
     }
   },
