@@ -9,7 +9,7 @@ class GoogleAuthorizationCodeFlowTest {
     @Test
     void testGetAuthorizationUrlContainsExpectedParameters() {
         def flow = new GoogleAuthorizationCodeFlow()
-        String url = flow.getAuthorizationUrl("tenant123", "https://example.com", null, null)
+        String url = flow.getAuthorizationUrl("browser-nonce", "tenant123", "https://example.com", null, null)
 
         assert url.startsWith(GoogleAuthorizationCodeFlow.OAUTH2_AUTH_CODE_URL)
         assert url.contains("client_id=${GoogleAuthorizationCodeFlow.CLIENT_ID}")
@@ -18,12 +18,13 @@ class GoogleAuthorizationCodeFlowTest {
         assert url.contains("scope=openid%20profile%20email")
         assert Oauth2Utils.decodeState(url.split("state=")[1]).returnUrl == "https://example.com"
         assert Oauth2Utils.decodeState(url.split("state=")[1]).guid == "tenant123"
+        assert Oauth2Utils.decodeState(url.split("state=")[1]).nonce == "browser-nonce"
     }
 
     @Test
     void testGetAuthorizationUrlWithoutGuid() {
         def flow = new GoogleAuthorizationCodeFlow()
-        String url = flow.getAuthorizationUrl(null, "https://example.com", null, null)
+        String url = flow.getAuthorizationUrl("browser-nonce", null, "https://example.com", null, null)
 
         assert url.contains("state=")
         assert Oauth2Utils.decodeState(url.split("state=")[1]).returnUrl == "https://example.com"

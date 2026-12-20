@@ -9,7 +9,7 @@ class MicrosoftAuthorizationCodeFlowTest {
     @Test
     void testGetAuthorizationUrlContainsExpectedParameters() {
         def flow = new MicrosoftAuthorizationCodeFlow()
-        String url = flow.getAuthorizationUrl("tenant123", "https://example.com", null, null)
+        String url = flow.getAuthorizationUrl("browser-nonce", "tenant123", "https://example.com", null, null)
 
         assert url.startsWith("${MicrosoftAuthorizationCodeFlow.INSTANCE}/${MicrosoftAuthorizationCodeFlow.TENANT_ID}/oauth2/v2.0/authorize")
         assert url.contains("client_id=${MicrosoftAuthorizationCodeFlow.CLIENT_ID}")
@@ -18,6 +18,7 @@ class MicrosoftAuthorizationCodeFlowTest {
         assert url.contains("response_mode=query")
         assert Oauth2Utils.decodeState(url.split("state=")[1]).returnUrl == "https://example.com"
         assert Oauth2Utils.decodeState(url.split("state=")[1]).guid == "tenant123"
+        assert Oauth2Utils.decodeState(url.split("state=")[1]).nonce == "browser-nonce"
     }
 
     @Test
