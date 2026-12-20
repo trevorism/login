@@ -1,3 +1,11 @@
+## 2.3.0
+
+When a Google or Microsoft sign-in cannot finish, return to the page it started from,
+with a message: the login page with its tenant and return URL, or the app's authorize
+page. This covers an expired or superseded attempt, a cancel at the provider, and an
+account that cannot sign in, which used to end on a raw 400 or 500. A refused callback
+no longer ends a newer sign-in that is still in progress.
+
 ## 2.2.0
 
 Bind each Google and Microsoft sign-in to the browser that started it. The login URL now

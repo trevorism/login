@@ -272,4 +272,23 @@ describe('Login.vue', () => {
     expect(wrapper.vm.errorMessage).toBe('Unable to login')
     expect(wrapper.vm.disabled).toBe(false)
   })
+
+  describe('when a provider sign-in returns to the login page', () => {
+    it.each([
+      ['expired', 'Your sign-in expired or was started in another tab. Please try again.'],
+      ['cancelled', 'Sign-in was cancelled.'],
+      ['failed', "We couldn't sign you in with that account."]
+    ])('explains a %s sign-in', (reason, message) => {
+      expect(mountLogin({ query: { signin_error: reason } }).vm.errorMessage).toBe(message)
+    })
+
+    it('shows nothing for a reason it does not know', () => {
+      expect(mountLogin({ query: { signin_error: 'constructor' } }).vm.errorMessage).toBe('')
+      expect(mountLogin({ query: { signin_error: '<b>made up</b>' } }).vm.errorMessage).toBe('')
+    })
+
+    it('shows nothing when there is no reason', () => {
+      expect(mountLogin().vm.errorMessage).toBe('')
+    })
+  })
 })

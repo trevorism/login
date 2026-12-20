@@ -16,6 +16,8 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse
 import org.apache.hc.client5.http.impl.classic.HttpClients
 import org.apache.hc.core5.http.NameValuePair
 import org.apache.hc.core5.http.message.BasicNameValuePair
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -29,8 +31,34 @@ class Oauth2Utils {
     public static final String STATE_COOKIE = "oauth_state"
     public static final String STATE_COOKIE_PATH = "/api"
     public static final int STATE_COOKIE_MAX_AGE = 10 * 60
+    public static final String SIGN_IN_EXPIRED = "expired"
+    public static final String SIGN_IN_CANCELLED = "cancelled"
+    public static final String SIGN_IN_FAILED = "failed"
+    private static final String PROVIDER_ACCESS_DENIED = "access_denied"
     private static final int NONCE_BYTES = 32
     private static final SecureRandom secureRandom = new SecureRandom()
+    private static final Logger log = LoggerFactory.getLogger(Oauth2Utils)
+
+    static HttpResponse completeSignIn(String provider, Oauth2AuthorizationCodeFlow oauth2AuthorizationCodeFlow, HandoffService handoffService,
+                                       String code, String state, String error, String stateCookie) {
+        Oauth2State oauth2State = decodeState(state)
+        if (!isBoundToBrowser(oauth2State, stateCookie)) {
+            log.warn("Refused a {} callback whose state is not bound to this browser", provider)
+            return returnToLogin(oauth2State, SIGN_IN_EXPIRED)
+        }
+        if (!code) {
+            log.info("A {} sign in ended without a code: {}", provider, error)
+            String reason = error == PROVIDER_ACCESS_DENIED ? SIGN_IN_CANCELLED : SIGN_IN_FAILED
+            return returnToLogin(oauth2State, reason).cookie(clearedStateCookie())
+        }
+        try {
+            Oauth2Tokens tokens = oauth2AuthorizationCodeFlow.exchangeCodeForProviderToken(code, state)
+            return convertCodeIntoHttpResponse(oauth2AuthorizationCodeFlow, tokens, oauth2State, handoffService)
+        } catch (Exception e) {
+            log.warn("A {} sign in failed after its state was verified", provider, e)
+            return returnToLogin(oauth2State, SIGN_IN_FAILED).cookie(clearedStateCookie())
+        }
+    }
 
     static Oauth2Response requestTokenFromOauthProvider(String tokenUrl, String clientId, String clientSecret, String code, String redirectUri) {
         HttpPost httpPost = new HttpPost(tokenUrl)
@@ -131,9 +159,25 @@ class Oauth2Utils {
         return MessageDigest.isEqual(nonce.getBytes(StandardCharsets.UTF_8), stateCookie.getBytes(StandardCharsets.UTF_8))
     }
 
-    static HttpResponse abandonCallback(Oauth2State oauth2State) {
-        String loginPage = "/" + URLEncoder.encode(oauth2State?.guid ?: "", StandardCharsets.UTF_8)
-        return HttpResponse.redirect(URI.create(loginPage)).cookie(clearedStateCookie())
+    static HttpResponse returnToLogin(Oauth2State oauth2State, String reason) {
+        return HttpResponse.redirect(URI.create(loginPageFor(oauth2State, reason)))
+    }
+
+    private static String loginPageFor(Oauth2State oauth2State, String reason) {
+        if (oauth2State?.redirectUri) {
+            return withQuery("/authorize", [redirect_uri: oauth2State.redirectUri, state: oauth2State.state,
+                                            tenant: oauth2State.guid, signin_error: reason])
+        }
+        String tenantLoginPage = "/" + urlEncode(oauth2State?.guid ?: "")
+        return withQuery(tenantLoginPage, [return_url: RedirectPolicy.safeReturnUrl(oauth2State?.returnUrl), signin_error: reason])
+    }
+
+    private static String withQuery(String path, Map<String, String> parameters) {
+        return path + "?" + parameters.findAll { it.value }.collect { "${it.key}=${urlEncode(it.value)}" }.join("&")
+    }
+
+    private static String urlEncode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8)
     }
 
     private static Cookie stateCookieWith(String value, int maxAge) {
