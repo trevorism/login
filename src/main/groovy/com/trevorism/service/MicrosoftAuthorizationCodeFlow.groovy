@@ -27,16 +27,16 @@ class MicrosoftAuthorizationCodeFlow implements Oauth2AuthorizationCodeFlow {
     private SecureHttpClient httpClient
 
     @Override
-    String getAuthorizationUrl(String nonce, String trevorismTenantGuid, String returnUrl, String redirectUri, String appState) {
-        String state = Oauth2Utils.encodeState(nonce, returnUrl, trevorismTenantGuid, redirectUri, appState)
-        return "${INSTANCE}/${TENANT_ID}/oauth2/v2.0/authorize?client_id=${CLIENT_ID}&response_type=code&redirect_uri=${REDIRECT_URL}&response_mode=query&scope=openid%20profile%20email&state=${state}"
+    String getAuthorizationUrl(String codeChallenge, String trevorismTenantGuid, String returnUrl, String redirectUri, String appState) {
+        String state = Oauth2Utils.encodeState(codeChallenge, returnUrl, trevorismTenantGuid, redirectUri, appState)
+        return "${INSTANCE}/${TENANT_ID}/oauth2/v2.0/authorize?client_id=${CLIENT_ID}&response_type=code&redirect_uri=${REDIRECT_URL}&response_mode=query&scope=openid%20profile%20email&code_challenge=${codeChallenge}&code_challenge_method=${Oauth2Utils.CODE_CHALLENGE_METHOD}&state=${state}"
     }
 
     @Override
-    Oauth2Tokens exchangeCodeForProviderToken(String code, String state) {
+    Oauth2Tokens exchangeCodeForProviderToken(String code, String state, String codeVerifier) {
         String clientSecret = propertiesProvider.getProperty("apiSecret")
         String tokenUrl = "${INSTANCE}/${TENANT_ID}/oauth2/token"
-        Oauth2Response oauth2Response = Oauth2Utils.requestTokenFromOauthProvider(tokenUrl, CLIENT_ID, clientSecret, code, REDIRECT_URL)
+        Oauth2Response oauth2Response = Oauth2Utils.requestTokenFromOauthProvider(tokenUrl, CLIENT_ID, clientSecret, code, REDIRECT_URL, codeVerifier)
         String trevorismTenantGuid = Oauth2Utils.extractTenantIdFromState(state)
         Oauth2Tokens tokens = Oauth2Tokens.fromOauth2Response(oauth2Response, trevorismTenantGuid)
 

@@ -18,9 +18,13 @@ class GoogleControllerTest {
         return response.getCookies().getAll().find { it.name == name }
     }
 
+    private static String stateFor(String codeVerifier, String guid = null) {
+        return Oauth2Utils.encodeState(Oauth2Utils.codeChallengeFor(codeVerifier), RETURN_URL, guid, null, null)
+    }
+
     private static GoogleController controllerRecordingExchanges(List<String> exchangedCodes) {
         GoogleController controller = new GoogleController()
-        controller.oauth2AuthorizationCodeFlow = [exchangeCodeForProviderToken: { String code, String state -> exchangedCodes << code; new Oauth2Tokens() },
+        controller.oauth2AuthorizationCodeFlow = [exchangeCodeForProviderToken: { String code, String state, String codeVerifier -> exchangedCodes << code; new Oauth2Tokens() },
                                                   getTrevorismToken: { x -> "token" },
                                                   fetchUserInfo: { x -> [:] }
         ] as Oauth2AuthorizationCodeFlow
@@ -36,28 +40,28 @@ class GoogleControllerTest {
     }
 
     @Test
-    void testLoginUrlBindsItsStateToTheBrowser() {
+    void testLoginUrlSendsTheChallengeAndKeepsTheVerifierInTheBrowser() {
         GoogleController controller = new GoogleController()
-        String issuedNonce = null
-        controller.oauth2AuthorizationCodeFlow = [getAuthorizationUrl: { String nonce, String guid, String returnUrl, String redirectUri, String state ->
-            issuedNonce = nonce
+        String issuedChallenge = null
+        controller.oauth2AuthorizationCodeFlow = [getAuthorizationUrl: { String codeChallenge, String guid, String returnUrl, String redirectUri, String state ->
+            issuedChallenge = codeChallenge
             return AUTH_URL
         }] as Oauth2AuthorizationCodeFlow
 
         HttpResponse<String> response = controller.getGoogleLoginUrl("tenant123", Optional.empty(), Optional.empty(), Optional.empty())
+        Cookie stateCookie = cookieNamed(response, Oauth2Utils.STATE_COOKIE)
 
-        assert issuedNonce
-        assert cookieNamed(response, Oauth2Utils.STATE_COOKIE).value == issuedNonce
-        assert cookieNamed(response, Oauth2Utils.STATE_COOKIE).maxAge == Oauth2Utils.STATE_COOKIE_MAX_AGE
+        assert issuedChallenge == Oauth2Utils.codeChallengeFor(stateCookie.value)
+        assert issuedChallenge != stateCookie.value
+        assert stateCookie.maxAge == Oauth2Utils.STATE_COOKIE_MAX_AGE
     }
 
     @Test
     void testCallbackInTheBrowserThatStartedTheLoginSignsIn() {
         List<String> exchangedCodes = []
-        String nonce = Oauth2Utils.generateNonce()
-        String state = Oauth2Utils.encodeState(nonce, RETURN_URL, null, null, null)
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
 
-        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null, nonce)
+        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", stateFor(codeVerifier), null, codeVerifier)
 
         assert exchangedCodes == ["code"]
         assert response.header(HttpHeaders.LOCATION) == RETURN_URL
@@ -68,7 +72,7 @@ class GoogleControllerTest {
     @Test
     void testCallbackWithoutTheStateCookieIsRefused() {
         List<String> exchangedCodes = []
-        String state = Oauth2Utils.encodeState(Oauth2Utils.generateNonce(), RETURN_URL, null, null, null)
+        String state = stateFor(Oauth2Utils.generateCodeVerifier())
 
         HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null, null)
 
@@ -81,9 +85,9 @@ class GoogleControllerTest {
     @Test
     void testCallbackStartedInAnotherBrowserIsRefused() {
         List<String> exchangedCodes = []
-        String state = Oauth2Utils.encodeState(Oauth2Utils.generateNonce(), RETURN_URL, "tenant123", null, null)
+        String state = stateFor(Oauth2Utils.generateCodeVerifier(), "tenant123")
 
-        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null, Oauth2Utils.generateNonce())
+        HttpResponse response = controllerRecordingExchanges(exchangedCodes).receiveAuthorizationCodeCallback("code", state, null, Oauth2Utils.generateCodeVerifier())
 
         assert exchangedCodes.isEmpty()
         assert response.header(HttpHeaders.LOCATION) == "/tenant123?return_url=https%3A%2F%2Fwww.trevorism.com&signin_error=expired"

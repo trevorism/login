@@ -7,4 +7,6 @@ class Oauth2Response {
     int expires_in
     String refresh_token
     String scope
+    String error
+    String error_description
 }
