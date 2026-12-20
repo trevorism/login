@@ -1,11 +1,18 @@
 package com.trevorism.service
 
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import com.trevorism.model.Oauth2Response
 import com.trevorism.model.Oauth2State
 import io.micronaut.http.HttpHeaders
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.cookie.Cookie
 import io.micronaut.http.cookie.SameSite
 import org.junit.jupiter.api.Test
+
+import java.nio.charset.StandardCharsets
+
+import static org.junit.jupiter.api.Assertions.assertThrows
 
 class Oauth2UtilsTest {
 
@@ -18,7 +25,7 @@ class Oauth2UtilsTest {
 
     @Test
     void testStateRoundTripsTheHandoffDetails() {
-        String state = Oauth2Utils.encodeState("browser-nonce", "https://www.trevorism.com", "tenant123",
+        String state = Oauth2Utils.encodeState("browser-challenge", "https://www.trevorism.com", "tenant123",
                 "https://certs.project.trevorism.com/api/auth/callback", "nonce-from-the-app")
 
         def decoded = Oauth2Utils.decodeState(state)
@@ -27,12 +34,12 @@ class Oauth2UtilsTest {
         assert decoded.guid == "tenant123"
         assert decoded.redirectUri == "https://certs.project.trevorism.com/api/auth/callback"
         assert decoded.state == "nonce-from-the-app"
-        assert decoded.nonce == "browser-nonce"
+        assert decoded.codeChallenge == "browser-challenge"
     }
 
     @Test
     void testStateWithoutHandoffDetails() {
-        String state = Oauth2Utils.encodeState("browser-nonce", "https://www.trevorism.com", "tenant123", null, null)
+        String state = Oauth2Utils.encodeState("browser-challenge", "https://www.trevorism.com", "tenant123", null, null)
 
         def decoded = Oauth2Utils.decodeState(state)
 
@@ -42,32 +49,91 @@ class Oauth2UtilsTest {
     }
 
     @Test
-    void testNoncesAreUnguessable() {
-        String nonce = Oauth2Utils.generateNonce()
+    void testCodeVerifiersAreUnguessable() {
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
 
-        assert nonce ==~ /[A-Za-z0-9_-]{43}/
-        assert nonce != Oauth2Utils.generateNonce()
+        assert codeVerifier ==~ /[A-Za-z0-9_-]{43}/
+        assert codeVerifier != Oauth2Utils.generateCodeVerifier()
     }
 
     @Test
-    void testStateIsBoundOnlyToTheBrowserHoldingItsNonce() {
-        Oauth2State state = new Oauth2State(nonce: "browser-nonce")
+    void testCodeChallengeIsTheS256OfTheVerifier() {
+        assert Oauth2Utils.codeChallengeFor("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    }
 
-        assert Oauth2Utils.isBoundToBrowser(state, "browser-nonce")
-        assert !Oauth2Utils.isBoundToBrowser(state, "another-nonce")
+    @Test
+    void testStateIsBoundOnlyToTheBrowserHoldingItsCodeVerifier() {
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
+        Oauth2State state = new Oauth2State(codeChallenge: Oauth2Utils.codeChallengeFor(codeVerifier))
+
+        assert Oauth2Utils.isBoundToBrowser(state, codeVerifier)
+        assert !Oauth2Utils.isBoundToBrowser(state, Oauth2Utils.generateCodeVerifier())
         assert !Oauth2Utils.isBoundToBrowser(state, null)
         assert !Oauth2Utils.isBoundToBrowser(state, "")
-        assert !Oauth2Utils.isBoundToBrowser(new Oauth2State(), "browser-nonce")
-        assert !Oauth2Utils.isBoundToBrowser(new Oauth2State(nonce: ""), "")
-        assert !Oauth2Utils.isBoundToBrowser(null, "browser-nonce")
+        assert !Oauth2Utils.isBoundToBrowser(new Oauth2State(codeChallenge: codeVerifier), codeVerifier)
+        assert !Oauth2Utils.isBoundToBrowser(new Oauth2State(), codeVerifier)
+        assert !Oauth2Utils.isBoundToBrowser(new Oauth2State(codeChallenge: ""), "")
+        assert !Oauth2Utils.isBoundToBrowser(null, codeVerifier)
+    }
+
+    @Test
+    void testTokenRequestSendsTheCodeVerifier() {
+        Map<String, String> posted = [:]
+        HttpServer tokenEndpoint = tokenEndpointAnswering(200, '{"id_token":"id-token","access_token":"access-token"}', posted)
+        try {
+            Oauth2Response response = Oauth2Utils.requestTokenFromOauthProvider(urlOf(tokenEndpoint), "client-id", "client-secret",
+                    "the code", "https://login.auth.trevorism.com/api/google/callback", "browser-verifier")
+
+            assert response.id_token == "id-token"
+            assert posted == [client_id    : "client-id", client_secret: "client-secret", code: "the code",
+                              redirect_uri : "https://login.auth.trevorism.com/api/google/callback",
+                              grant_type   : "authorization_code", code_verifier: "browser-verifier"]
+        } finally {
+            tokenEndpoint.stop(0)
+        }
+    }
+
+    @Test
+    void testTokenRequestTheProviderRefusesReportsItsError() {
+        HttpServer tokenEndpoint = tokenEndpointAnswering(400, '{"error":"invalid_grant","error_description":"The code verifier does not match"}', [:])
+        try {
+            IllegalStateException refusal = assertThrows(IllegalStateException) {
+                Oauth2Utils.requestTokenFromOauthProvider(urlOf(tokenEndpoint), "client-id", "client-secret", "the code",
+                        "https://login.auth.trevorism.com/api/google/callback", "another-verifier")
+            }
+
+            assert refusal.message.contains("invalid_grant")
+            assert refusal.message.contains("The code verifier does not match")
+        } finally {
+            tokenEndpoint.stop(0)
+        }
+    }
+
+    private static HttpServer tokenEndpointAnswering(int status, String body, Map<String, String> posted) {
+        HttpServer tokenEndpoint = HttpServer.create(new InetSocketAddress(InetAddress.loopbackAddress, 0), 0)
+        tokenEndpoint.createContext("/token") { HttpExchange exchange ->
+            exchange.requestBody.getText(StandardCharsets.UTF_8.name()).split("&").each { String pair ->
+                List<String> keyAndValue = pair.split("=", 2).collect { URLDecoder.decode(it, StandardCharsets.UTF_8) }
+                posted[keyAndValue[0]] = keyAndValue[1]
+            }
+            byte[] response = body.getBytes(StandardCharsets.UTF_8)
+            exchange.sendResponseHeaders(status, response.length)
+            exchange.responseBody.withStream { it.write(response) }
+        }
+        tokenEndpoint.start()
+        return tokenEndpoint
+    }
+
+    private static String urlOf(HttpServer tokenEndpoint) {
+        return "http://${tokenEndpoint.address.hostString}:${tokenEndpoint.address.port}/token"
     }
 
     @Test
     void testStateCookieIsHostOnlyAndLimitedToTheApi() {
-        Cookie cookie = Oauth2Utils.stateCookie("browser-nonce")
+        Cookie cookie = Oauth2Utils.stateCookie("browser-verifier")
 
         assert cookie.name == Oauth2Utils.STATE_COOKIE
-        assert cookie.value == "browser-nonce"
+        assert cookie.value == "browser-verifier"
         assert cookie.path == "/api"
         assert cookie.maxAge == 600
         assert cookie.httpOnly

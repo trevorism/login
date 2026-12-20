@@ -40,9 +40,10 @@ class MicrosoftController {
     HttpResponse<String> getMicrosoftLoginUrl(String guid, @QueryValue Optional<String> return_url, @QueryValue Optional<String> redirect_uri,
                                               @QueryValue Optional<String> state) {
         String returnUrl = RedirectPolicy.safeReturnUrl(return_url.orElse(RedirectPolicy.DEFAULT_RETURN_URL))
-        String nonce = Oauth2Utils.generateNonce()
-        String authorizationUrl = oauth2AuthorizationCodeFlow.getAuthorizationUrl(nonce, guid, returnUrl, redirect_uri.orElse(null), state.orElse(null))
-        return HttpResponse.ok(authorizationUrl).cookie(Oauth2Utils.stateCookie(nonce))
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
+        String authorizationUrl = oauth2AuthorizationCodeFlow.getAuthorizationUrl(Oauth2Utils.codeChallengeFor(codeVerifier), guid, returnUrl,
+                redirect_uri.orElse(null), state.orElse(null))
+        return HttpResponse.ok(authorizationUrl).cookie(Oauth2Utils.stateCookie(codeVerifier))
     }
 
     @Tag(name = "Microsoft Operations")
@@ -50,8 +51,8 @@ class MicrosoftController {
     @Get(value = "/callback", produces = MediaType.APPLICATION_JSON)
     HttpResponse receiveAuthorizationCodeCallback(@QueryValue @Nullable String code, @QueryValue @Nullable String state,
                                                   @QueryValue @Nullable String error,
-                                                  @CookieValue(Oauth2Utils.STATE_COOKIE) @Nullable String stateCookie) {
-        return Oauth2Utils.completeSignIn("Microsoft", oauth2AuthorizationCodeFlow, handoffService, code, state, error, stateCookie)
+                                                  @CookieValue(Oauth2Utils.STATE_COOKIE) @Nullable String codeVerifier) {
+        return Oauth2Utils.completeSignIn("Microsoft", oauth2AuthorizationCodeFlow, handoffService, code, state, error, codeVerifier)
     }
 
 }

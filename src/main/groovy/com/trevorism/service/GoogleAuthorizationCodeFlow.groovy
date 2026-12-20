@@ -27,15 +27,15 @@ class GoogleAuthorizationCodeFlow implements Oauth2AuthorizationCodeFlow{
     private SecureHttpClient httpClient
 
     @Override
-    String getAuthorizationUrl(String nonce, String trevorismTenantGuid, String returnUrl, String redirectUri, String appState) {
-        String state = Oauth2Utils.encodeState(nonce, returnUrl, trevorismTenantGuid, redirectUri, appState)
-        return "${OAUTH2_AUTH_CODE_URL}?client_id=${CLIENT_ID}&response_type=code&redirect_uri=${REDIRECT_URL}&scope=openid%20profile%20email&access_type=online&state=${state}"
+    String getAuthorizationUrl(String codeChallenge, String trevorismTenantGuid, String returnUrl, String redirectUri, String appState) {
+        String state = Oauth2Utils.encodeState(codeChallenge, returnUrl, trevorismTenantGuid, redirectUri, appState)
+        return "${OAUTH2_AUTH_CODE_URL}?client_id=${CLIENT_ID}&response_type=code&redirect_uri=${REDIRECT_URL}&scope=openid%20profile%20email&access_type=online&code_challenge=${codeChallenge}&code_challenge_method=${Oauth2Utils.CODE_CHALLENGE_METHOD}&state=${state}"
     }
 
     @Override
-    Oauth2Tokens exchangeCodeForProviderToken(String code, String state) {
+    Oauth2Tokens exchangeCodeForProviderToken(String code, String state, String codeVerifier) {
         String clientSecret = propertiesProvider.getProperty("apiSecret2")
-        Oauth2Response oauth2Response = Oauth2Utils.requestTokenFromOauthProvider(OAUTH2_TOKEN_URL, CLIENT_ID, clientSecret, code, REDIRECT_URL)
+        Oauth2Response oauth2Response = Oauth2Utils.requestTokenFromOauthProvider(OAUTH2_TOKEN_URL, CLIENT_ID, clientSecret, code, REDIRECT_URL, codeVerifier)
         String trevorismTenantGuid = Oauth2Utils.extractTenantIdFromState(state)
         Oauth2Tokens tokens = Oauth2Tokens.fromOauth2Response(oauth2Response, trevorismTenantGuid)
         return tokens

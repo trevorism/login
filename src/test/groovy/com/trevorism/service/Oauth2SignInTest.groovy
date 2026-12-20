@@ -12,9 +12,14 @@ class Oauth2SignInTest {
     private static final String LOGIN_PAGE = "/?return_url=https%3A%2F%2Fwww.trevorism.com"
 
     private final List<String> exchangedCodes = []
+    private final List<String> exchangedVerifiers = []
 
     private Oauth2AuthorizationCodeFlow flowIssuing(Closure<String> trevorismToken) {
-        return [exchangeCodeForProviderToken: { String code, String state -> exchangedCodes << code; new Oauth2Tokens() },
+        return [exchangeCodeForProviderToken: { String code, String state, String codeVerifier ->
+                    exchangedCodes << code
+                    exchangedVerifiers << codeVerifier
+                    new Oauth2Tokens()
+                },
                 getTrevorismToken           : { Oauth2Tokens tokens -> trevorismToken() },
                 fetchUserInfo               : { Oauth2Tokens tokens -> [email: "a@trevorism.com"] }] as Oauth2AuthorizationCodeFlow
     }
@@ -23,12 +28,12 @@ class Oauth2SignInTest {
         return flowIssuing { "token" }
     }
 
-    private static HttpResponse signIn(Oauth2AuthorizationCodeFlow flow, String code, String state, String error, String stateCookie) {
-        return Oauth2Utils.completeSignIn("Google", flow, null, code, state, error, stateCookie)
+    private static HttpResponse signIn(Oauth2AuthorizationCodeFlow flow, String code, String state, String error, String codeVerifier) {
+        return Oauth2Utils.completeSignIn("Google", flow, null, code, state, error, codeVerifier)
     }
 
-    private static String stateFor(String nonce) {
-        return Oauth2Utils.encodeState(nonce, RETURN_URL, null, null, null)
+    private static String stateFor(String codeVerifier) {
+        return Oauth2Utils.encodeState(Oauth2Utils.codeChallengeFor(codeVerifier), RETURN_URL, null, null, null)
     }
 
     private static Cookie cookieNamed(HttpResponse response, String name) {
@@ -41,11 +46,12 @@ class Oauth2SignInTest {
 
     @Test
     void testCallbackInTheBrowserThatStartedTheSignInCompletesIt() {
-        String nonce = Oauth2Utils.generateNonce()
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
 
-        HttpResponse response = signIn(workingFlow(), "code", stateFor(nonce), null, nonce)
+        HttpResponse response = signIn(workingFlow(), "code", stateFor(codeVerifier), null, codeVerifier)
 
         assert exchangedCodes == ["code"]
+        assert exchangedVerifiers == [codeVerifier]
         assert locationOf(response) == RETURN_URL
         assert cookieNamed(response, SessionCookieFactory.SESSION_COOKIE).value == "token"
         assert cookieNamed(response, Oauth2Utils.STATE_COOKIE).maxAge == 0
@@ -53,10 +59,10 @@ class Oauth2SignInTest {
 
     @Test
     void testUnboundCallbackIsRefusedWithoutTouchingTheStateCookie() {
-        String state = stateFor(Oauth2Utils.generateNonce())
+        String state = stateFor(Oauth2Utils.generateCodeVerifier())
 
         List<HttpResponse> responses = [signIn(workingFlow(), "code", state, null, null),
-                                        signIn(workingFlow(), "code", state, null, Oauth2Utils.generateNonce())]
+                                        signIn(workingFlow(), "code", state, null, Oauth2Utils.generateCodeVerifier())]
 
         assert exchangedCodes.isEmpty()
         responses.each { HttpResponse response ->
@@ -67,27 +73,39 @@ class Oauth2SignInTest {
     }
 
     @Test
-    void testOlderSignInReturningFirstLeavesTheNewerOneAbleToFinish() {
-        String olderNonce = Oauth2Utils.generateNonce()
-        String newerNonce = Oauth2Utils.generateNonce()
-        String browserCookie = newerNonce
+    void testStateCarryingTheVerifierInsteadOfItsChallengeIsRefused() {
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
+        String state = Oauth2Utils.encodeState(codeVerifier, RETURN_URL, null, null, null)
 
-        HttpResponse older = signIn(workingFlow(), "older-code", stateFor(olderNonce), null, browserCookie)
+        HttpResponse response = signIn(workingFlow(), "code", state, null, codeVerifier)
+
+        assert exchangedCodes.isEmpty()
+        assert locationOf(response) == "${LOGIN_PAGE}&signin_error=expired"
+    }
+
+    @Test
+    void testOlderSignInReturningFirstLeavesTheNewerOneAbleToFinish() {
+        String olderVerifier = Oauth2Utils.generateCodeVerifier()
+        String newerVerifier = Oauth2Utils.generateCodeVerifier()
+        String browserCookie = newerVerifier
+
+        HttpResponse older = signIn(workingFlow(), "older-code", stateFor(olderVerifier), null, browserCookie)
         Cookie olderCookieChange = cookieNamed(older, Oauth2Utils.STATE_COOKIE)
         if (olderCookieChange) {
             browserCookie = olderCookieChange.maxAge > 0 ? olderCookieChange.value : null
         }
-        HttpResponse newer = signIn(workingFlow(), "newer-code", stateFor(newerNonce), null, browserCookie)
+        HttpResponse newer = signIn(workingFlow(), "newer-code", stateFor(newerVerifier), null, browserCookie)
 
         assert exchangedCodes == ["newer-code"]
+        assert exchangedVerifiers == [newerVerifier]
         assert cookieNamed(newer, SessionCookieFactory.SESSION_COOKIE).value == "token"
     }
 
     @Test
     void testCancelledSignInReturnsToLoginAndEndsTheAttempt() {
-        String nonce = Oauth2Utils.generateNonce()
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
 
-        HttpResponse response = signIn(workingFlow(), null, stateFor(nonce), "access_denied", nonce)
+        HttpResponse response = signIn(workingFlow(), null, stateFor(codeVerifier), "access_denied", codeVerifier)
 
         assert exchangedCodes.isEmpty()
         assert locationOf(response) == "${LOGIN_PAGE}&signin_error=cancelled"
@@ -96,9 +114,9 @@ class Oauth2SignInTest {
 
     @Test
     void testProviderErrorWithoutACodeIsReportedAsAFailure() {
-        String nonce = Oauth2Utils.generateNonce()
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
 
-        HttpResponse response = signIn(workingFlow(), null, stateFor(nonce), "server_error", nonce)
+        HttpResponse response = signIn(workingFlow(), null, stateFor(codeVerifier), "server_error", codeVerifier)
 
         assert exchangedCodes.isEmpty()
         assert locationOf(response) == "${LOGIN_PAGE}&signin_error=failed"
@@ -107,10 +125,10 @@ class Oauth2SignInTest {
 
     @Test
     void testAccountWithoutATrevorismLoginReturnsToLoginAndEndsTheAttempt() {
-        String nonce = Oauth2Utils.generateNonce()
+        String codeVerifier = Oauth2Utils.generateCodeVerifier()
         Oauth2AuthorizationCodeFlow refusingFlow = flowIssuing { throw new IllegalStateException("no active account matches this sign in") }
 
-        HttpResponse response = signIn(refusingFlow, "code", stateFor(nonce), null, nonce)
+        HttpResponse response = signIn(refusingFlow, "code", stateFor(codeVerifier), null, codeVerifier)
 
         assert locationOf(response) == "${LOGIN_PAGE}&signin_error=failed"
         assert !cookieNamed(response, SessionCookieFactory.SESSION_COOKIE)
@@ -119,7 +137,7 @@ class Oauth2SignInTest {
 
     @Test
     void testRefusedHandoffReturnsToTheAuthorizePage() {
-        String state = Oauth2Utils.encodeState(Oauth2Utils.generateNonce(), RETURN_URL, "tenant123",
+        String state = Oauth2Utils.encodeState(Oauth2Utils.codeChallengeFor(Oauth2Utils.generateCodeVerifier()), RETURN_URL, "tenant123",
                 "https://certs.project.trevorism.com/api/auth/callback", "app-state")
 
         HttpResponse response = signIn(workingFlow(), "code", state, null, null)
@@ -130,7 +148,7 @@ class Oauth2SignInTest {
 
     @Test
     void testCallbackWithoutAStateIsRefused() {
-        HttpResponse response = signIn(workingFlow(), "code", null, null, Oauth2Utils.generateNonce())
+        HttpResponse response = signIn(workingFlow(), "code", null, null, Oauth2Utils.generateCodeVerifier())
 
         assert exchangedCodes.isEmpty()
         assert locationOf(response) == "/?return_url=https%3A%2F%2Ftrevorism.com&signin_error=expired"

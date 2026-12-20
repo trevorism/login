@@ -1,3 +1,10 @@
+## 2.4.0
+
+Use PKCE (S256) for Google and Microsoft sign-ins: the state cookie now holds a code
+verifier, the provider gets its challenge, and the code exchange sends the verifier, so
+an authorization code can only be redeemed by the sign-in that requested it. Log the
+provider's error when it refuses a code.
+
 ## 2.3.0
 
 When a Google or Microsoft sign-in cannot finish, return to the page it started from,

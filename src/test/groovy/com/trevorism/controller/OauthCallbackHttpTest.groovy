@@ -24,6 +24,7 @@ class OauthCallbackHttpTest {
     private static final List<String> PROVIDERS = ["google", "microsoft"]
     private static final String RETURN_URL = "https://www.trevorism.com"
     private static final List<String> exchangedCodes = Collections.synchronizedList([])
+    private static final List<String> exchangedVerifiers = Collections.synchronizedList([])
 
     @Inject
     EmbeddedServer server
@@ -48,10 +49,15 @@ class OauthCallbackHttpTest {
     }
 
     private static Oauth2AuthorizationCodeFlow recordingFlow() {
-        return [getAuthorizationUrl         : { String nonce, String guid, String returnUrl, String redirectUri, String state ->
-                    "https://provider.example/authorize?state=" + Oauth2Utils.encodeState(nonce, returnUrl, guid, redirectUri, state)
+        return [getAuthorizationUrl         : { String codeChallenge, String guid, String returnUrl, String redirectUri, String state ->
+                    "https://provider.example/authorize?code_challenge=" + codeChallenge + "&state=" +
+                            Oauth2Utils.encodeState(codeChallenge, returnUrl, guid, redirectUri, state)
                 },
-                exchangeCodeForProviderToken: { String code, String state -> exchangedCodes << code; new Oauth2Tokens() },
+                exchangeCodeForProviderToken: { String code, String state, String codeVerifier ->
+                    exchangedCodes << code
+                    exchangedVerifiers << codeVerifier
+                    new Oauth2Tokens()
+                },
                 getTrevorismToken           : { Oauth2Tokens tokens -> "token" },
                 fetchUserInfo               : { Oauth2Tokens tokens -> [email: "a@trevorism.com"] }] as Oauth2AuthorizationCodeFlow
     }
@@ -77,24 +83,26 @@ class OauthCallbackHttpTest {
     void testSignInCompletesInTheBrowserThatStartedIt() {
         PROVIDERS.each { String provider ->
             HttpResponse<String> loginUrl = get("/api/${provider}?return_url=${RETURN_URL}", null)
-            String nonce = stateCookieSetBy(loginUrl)
+            String codeVerifier = stateCookieSetBy(loginUrl)
+            String codeChallenge = loginUrl.body().split("code_challenge=")[1].split("&")[0]
             String state = loginUrl.body().split("state=")[1]
 
-            HttpResponse<String> callback = get("/api/${provider}/callback?code=${provider}-code&state=${state}", nonce)
+            HttpResponse<String> callback = get("/api/${provider}/callback?code=${provider}-code&state=${state}", codeVerifier)
 
             assert loginUrl.statusCode() == 200
-            assert nonce
+            assert codeChallenge == Oauth2Utils.codeChallengeFor(codeVerifier)
             assert callback.statusCode() == 301
             assert locationOf(callback) == RETURN_URL
             assert stateCookieSetBy(callback) == ""
             assert exchangedCodes.contains("${provider}-code".toString())
+            assert exchangedVerifiers.contains(codeVerifier)
         }
     }
 
     @Test
     void testCallbackWithoutTheStateCookieIsRefused() {
         PROVIDERS.each { String provider ->
-            String state = Oauth2Utils.encodeState(Oauth2Utils.generateNonce(), RETURN_URL, null, null, null)
+            String state = Oauth2Utils.encodeState(Oauth2Utils.codeChallengeFor(Oauth2Utils.generateCodeVerifier()), RETURN_URL, null, null, null)
 
             HttpResponse<String> callback = get("/api/${provider}/callback?code=${provider}-forged&state=${state}", null)
 
@@ -109,10 +117,10 @@ class OauthCallbackHttpTest {
     void testCancelledSignInReturnsToLogin() {
         PROVIDERS.each { String provider ->
             HttpResponse<String> loginUrl = get("/api/${provider}", null)
-            String nonce = stateCookieSetBy(loginUrl)
+            String codeVerifier = stateCookieSetBy(loginUrl)
             String state = loginUrl.body().split("state=")[1]
 
-            HttpResponse<String> callback = get("/api/${provider}/callback?error=access_denied&state=${state}", nonce)
+            HttpResponse<String> callback = get("/api/${provider}/callback?error=access_denied&state=${state}", codeVerifier)
 
             assert callback.statusCode() == 301
             assert locationOf(callback).endsWith("signin_error=cancelled")

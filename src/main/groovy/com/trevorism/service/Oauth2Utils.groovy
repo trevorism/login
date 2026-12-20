@@ -34,15 +34,16 @@ class Oauth2Utils {
     public static final String SIGN_IN_EXPIRED = "expired"
     public static final String SIGN_IN_CANCELLED = "cancelled"
     public static final String SIGN_IN_FAILED = "failed"
+    public static final String CODE_CHALLENGE_METHOD = "S256"
     private static final String PROVIDER_ACCESS_DENIED = "access_denied"
-    private static final int NONCE_BYTES = 32
+    private static final int CODE_VERIFIER_BYTES = 32
     private static final SecureRandom secureRandom = new SecureRandom()
     private static final Logger log = LoggerFactory.getLogger(Oauth2Utils)
 
     static HttpResponse completeSignIn(String provider, Oauth2AuthorizationCodeFlow oauth2AuthorizationCodeFlow, HandoffService handoffService,
-                                       String code, String state, String error, String stateCookie) {
+                                       String code, String state, String error, String codeVerifier) {
         Oauth2State oauth2State = decodeState(state)
-        if (!isBoundToBrowser(oauth2State, stateCookie)) {
+        if (!isBoundToBrowser(oauth2State, codeVerifier)) {
             log.warn("Refused a {} callback whose state is not bound to this browser", provider)
             return returnToLogin(oauth2State, SIGN_IN_EXPIRED)
         }
@@ -52,7 +53,7 @@ class Oauth2Utils {
             return returnToLogin(oauth2State, reason).cookie(clearedStateCookie())
         }
         try {
-            Oauth2Tokens tokens = oauth2AuthorizationCodeFlow.exchangeCodeForProviderToken(code, state)
+            Oauth2Tokens tokens = oauth2AuthorizationCodeFlow.exchangeCodeForProviderToken(code, state, codeVerifier)
             return convertCodeIntoHttpResponse(oauth2AuthorizationCodeFlow, tokens, oauth2State, handoffService)
         } catch (Exception e) {
             log.warn("A {} sign in failed after its state was verified", provider, e)
@@ -60,7 +61,8 @@ class Oauth2Utils {
         }
     }
 
-    static Oauth2Response requestTokenFromOauthProvider(String tokenUrl, String clientId, String clientSecret, String code, String redirectUri) {
+    static Oauth2Response requestTokenFromOauthProvider(String tokenUrl, String clientId, String clientSecret, String code, String redirectUri,
+                                                        String codeVerifier) {
         HttpPost httpPost = new HttpPost(tokenUrl)
         httpPost.addHeader("Content-Type", "application/x-www-form-urlencoded")
 
@@ -69,13 +71,17 @@ class Oauth2Utils {
                 new BasicNameValuePair("client_secret", clientSecret),
                 new BasicNameValuePair("code", code),
                 new BasicNameValuePair("redirect_uri", redirectUri),
-                new BasicNameValuePair("grant_type", "authorization_code")
+                new BasicNameValuePair("grant_type", "authorization_code"),
+                new BasicNameValuePair("code_verifier", codeVerifier)
         ]
         httpPost.setEntity(new UrlEncodedFormEntity(params))
         CloseableHttpResponse response = httpClient.execute(httpPost)
         String responseBody = response.entity.content.text
 
         Oauth2Response oauth2Response = gson.fromJson(responseBody, Oauth2Response)
+        if (!oauth2Response?.id_token) {
+            throw new IllegalStateException("The provider did not redeem the authorization code: ${oauth2Response?.error} ${oauth2Response?.error_description}")
+        }
         return oauth2Response
     }
 
@@ -118,7 +124,7 @@ class Oauth2Utils {
         try {
             String json = new String(Base64.urlDecoder.decode(decodedState), "UTF-8")
             Oauth2State parsed = gson.fromJson(json, Oauth2State)
-            if (parsed?.nonce) {
+            if (parsed?.codeChallenge) {
                 return parsed
             }
         } catch (Exception ignored) {
@@ -126,9 +132,9 @@ class Oauth2Utils {
         return legacyState(decodedState)
     }
 
-    static String encodeState(String nonce, String returnUrl, String guid, String redirectUri, String appState) {
+    static String encodeState(String codeChallenge, String returnUrl, String guid, String redirectUri, String appState) {
         Oauth2State oauth2State = new Oauth2State(
-                nonce: nonce,
+                codeChallenge: codeChallenge,
                 returnUrl: returnUrl,
                 guid: guid,
                 redirectUri: redirectUri,
@@ -137,26 +143,31 @@ class Oauth2Utils {
         return URLEncoder.encode(encoded, "UTF-8")
     }
 
-    static String generateNonce() {
-        byte[] bytes = new byte[NONCE_BYTES]
+    static String generateCodeVerifier() {
+        byte[] bytes = new byte[CODE_VERIFIER_BYTES]
         secureRandom.nextBytes(bytes)
         return Base64.urlEncoder.withoutPadding().encodeToString(bytes)
     }
 
-    static Cookie stateCookie(String nonce) {
-        return stateCookieWith(nonce, STATE_COOKIE_MAX_AGE)
+    static String codeChallengeFor(String codeVerifier) {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(codeVerifier.getBytes(StandardCharsets.US_ASCII))
+        return Base64.urlEncoder.withoutPadding().encodeToString(digest)
+    }
+
+    static Cookie stateCookie(String codeVerifier) {
+        return stateCookieWith(codeVerifier, STATE_COOKIE_MAX_AGE)
     }
 
     static Cookie clearedStateCookie() {
         return stateCookieWith("", 0)
     }
 
-    static boolean isBoundToBrowser(Oauth2State oauth2State, String stateCookie) {
-        String nonce = oauth2State?.nonce
-        if (!nonce || !stateCookie) {
+    static boolean isBoundToBrowser(Oauth2State oauth2State, String codeVerifier) {
+        String codeChallenge = oauth2State?.codeChallenge
+        if (!codeChallenge || !codeVerifier) {
             return false
         }
-        return MessageDigest.isEqual(nonce.getBytes(StandardCharsets.UTF_8), stateCookie.getBytes(StandardCharsets.UTF_8))
+        return MessageDigest.isEqual(codeChallenge.getBytes(StandardCharsets.UTF_8), codeChallengeFor(codeVerifier).getBytes(StandardCharsets.UTF_8))
     }
 
     static HttpResponse returnToLogin(Oauth2State oauth2State, String reason) {
@@ -200,7 +211,6 @@ class Oauth2Utils {
     private static Oauth2State legacyState(String decodedState) {
         String[] parts = decodedState.split(java.util.regex.Pattern.quote("|"))
         return new Oauth2State(
-                nonce: parts.length > 0 ? parts[0] : null,
                 returnUrl: parts.length > 1 ? parts[1] : null,
                 guid: parts.length > 2 ? parts[2] : null)
     }
