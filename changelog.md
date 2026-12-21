@@ -1,3 +1,9 @@
+## 2.5.0
+
+Mark the platform session cookies SameSite=Lax, so browsers no longer attach them to
+requests other sites start, apart from following a link. Google and Microsoft sign-ins
+and handoffs to Trevorism sites are unchanged.
+
 ## 2.4.0
 
 Use PKCE (S256) for Google and Microsoft sign-ins: the state cookie now holds a code
