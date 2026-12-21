@@ -1,6 +1,7 @@
 package com.trevorism.service
 
 import io.micronaut.http.cookie.Cookie
+import io.micronaut.http.cookie.SameSite
 import org.junit.jupiter.api.Test
 
 class SessionCookieFactoryTest {
@@ -52,6 +53,14 @@ class SessionCookieFactoryTest {
         assert find(oauth, SessionCookieFactory.SESSION_COOKIE).maxAge == SessionCookieFactory.ACCESS_MAX_AGE
         assert find(oauth, SessionCookieFactory.USER_NAME_COOKIE).maxAge == SessionCookieFactory.ACCESS_MAX_AGE
         assert find(oauth, SessionCookieFactory.ADMIN_COOKIE).maxAge == SessionCookieFactory.ACCESS_MAX_AGE
+    }
+
+    @Test
+    void testIssuedAndClearedCookiesAreSameSiteLax() {
+        Set<Cookie> issued = SessionCookieFactory.sessionCookies("access", "tester", true, "refresh")
+        Set<Cookie> cleared = SessionCookieFactory.clearedCookies()
+
+        (issued + cleared).each { assert it.sameSite.get() == SameSite.Lax }
     }
 
     @Test

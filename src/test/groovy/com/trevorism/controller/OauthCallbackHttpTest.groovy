@@ -7,6 +7,7 @@ import com.trevorism.service.HandoffService
 import com.trevorism.service.MicrosoftAuthorizationCodeFlow
 import com.trevorism.service.Oauth2AuthorizationCodeFlow
 import com.trevorism.service.Oauth2Utils
+import com.trevorism.service.SessionCookieFactory
 import io.micronaut.runtime.server.EmbeddedServer
 import io.micronaut.test.annotation.MockBean
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
@@ -75,6 +76,10 @@ class OauthCallbackHttpTest {
         return setCookie?.split(";")?.first()?.substring(Oauth2Utils.STATE_COOKIE.length() + 1)
     }
 
+    private static String setCookieHeader(HttpResponse<String> response, String name) {
+        return response.headers().allValues("Set-Cookie").find { it.startsWith(name + "=") }
+    }
+
     private static String locationOf(HttpResponse<String> response) {
         return response.headers().firstValue("Location").orElse(null)
     }
@@ -94,6 +99,7 @@ class OauthCallbackHttpTest {
             assert callback.statusCode() == 301
             assert locationOf(callback) == RETURN_URL
             assert stateCookieSetBy(callback) == ""
+            assert setCookieHeader(callback, SessionCookieFactory.SESSION_COOKIE).contains("SameSite=Lax")
             assert exchangedCodes.contains("${provider}-code".toString())
             assert exchangedVerifiers.contains(codeVerifier)
         }

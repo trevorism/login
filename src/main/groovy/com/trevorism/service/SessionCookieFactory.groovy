@@ -1,6 +1,7 @@
 package com.trevorism.service
 
 import io.micronaut.http.cookie.Cookie
+import io.micronaut.http.cookie.SameSite
 import io.micronaut.http.netty.cookies.NettyCookie
 
 class SessionCookieFactory {
@@ -42,5 +43,6 @@ class SessionCookieFactory {
                 .secure(true)
                 .domain(COOKIE_DOMAIN)
                 .httpOnly(httpOnly)
+                .sameSite(SameSite.Lax)
     }
 }
