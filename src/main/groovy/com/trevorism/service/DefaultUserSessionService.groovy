@@ -2,8 +2,8 @@ package com.trevorism.service
 
 import com.google.gson.Gson
 import com.trevorism.ClaimProperties
-import com.trevorism.ClaimsProvider
 import com.trevorism.PropertiesProvider
+import com.trevorism.TokenVerifier
 import com.trevorism.data.FastDatastoreRepository
 import com.trevorism.data.Repository
 import com.trevorism.http.HttpClient
@@ -31,6 +31,8 @@ class DefaultUserSessionService implements UserSessionService {
     private HttpClient singletonClient = new JsonHttpClient()
     @Inject
     private PropertiesProvider propertiesProvider
+    @Inject
+    private TokenVerifier tokenVerifier
     private final Gson gson = new Gson()
 
     @Override
@@ -62,7 +64,7 @@ class DefaultUserSessionService implements UserSessionService {
     @Override
     User getUserFromToken(String token) {
         try {
-            ClaimProperties claimProperties = ClaimsProvider.getClaims(token, propertiesProvider.getProperty("signingKey"))
+            ClaimProperties claimProperties = tokenVerifier.verify(token)
             SecureHttpClient internalHttpClient = new SecureHttpClientBase(singletonClient, new ObtainTokenFromParameter(token)) {}
             def response = internalHttpClient.get("https://auth.trevorism.com/user/${claimProperties.id}")
             User user = gson.fromJson(response, User)
