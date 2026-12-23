@@ -9,7 +9,6 @@ import com.trevorism.http.HttpClient
 import com.trevorism.model.LoginRequest
 import com.trevorism.model.User
 import io.jsonwebtoken.Jwts
-import io.jsonwebtoken.io.Encoders
 import io.jsonwebtoken.security.Jwks
 import io.jsonwebtoken.security.RsaPublicJwk
 import org.junit.jupiter.api.Test
@@ -27,7 +26,6 @@ class DefaultUserSessionServiceTest {
     private static final RsaPublicJwk PUBLISHED_JWK = Jwks.builder().key((RSAPublicKey) PUBLISHED.getPublic()).idFromThumbprint().algorithm("RS256").publicKeyUse("sig").build()
     private static final String KEY_SET = '{"keys":[' + Jwks.json(PUBLISHED_JWK) + ']}'
     private static final SecretKey LEGACY_KEY = Jwts.SIG.HS512.key().build()
-    private static final String LEGACY_SIGNING_KEY = Encoders.BASE64.encode(LEGACY_KEY.getEncoded())
 
     @Test
     void testGetTokenSuccess() {
@@ -62,7 +60,7 @@ class DefaultUserSessionServiceTest {
     @Test
     void testGetUserFromTokenReturnsNullUserOnInvalidToken() {
         def service = buildService([post: { String u, String b -> "" }] as HttpClient)
-        service.tokenVerifier = verifier(LEGACY_SIGNING_KEY)
+        service.tokenVerifier = verifier()
 
         User user = service.getUserFromToken("not-a-valid-jwt")
         assert user.is(User.NULL_USER)
@@ -72,7 +70,7 @@ class DefaultUserSessionServiceTest {
     void testGetUserFromTokenLooksUpTheAccountNamedByAnRs256Token() {
         List<String> requested = []
         def service = buildService([get: { String url, Map headers -> requested << url; new HeadersHttpResponse('{"username":"tester"}') }] as HttpClient)
-        service.tokenVerifier = verifier(null)
+        service.tokenVerifier = verifier()
 
         User user = service.getUserFromToken(rs256Token(PUBLISHED, "123"))
 
@@ -81,29 +79,27 @@ class DefaultUserSessionServiceTest {
     }
 
     @Test
-    void testGetUserFromTokenAcceptsLegacyTokensWhileTheSigningKeyIsConfigured() {
+    void testGetUserFromTokenRefusesATokenSignedWithTheFormerSharedKey() {
         List<String> requested = []
         def service = buildService([get: { String url, Map headers -> requested << url; new HeadersHttpResponse('{"username":"tester"}') }] as HttpClient)
-        service.tokenVerifier = verifier(LEGACY_SIGNING_KEY)
+        service.tokenVerifier = verifier()
 
-        User user = service.getUserFromToken(legacyToken("456"))
-
-        assert user.username == "tester"
-        assert requested == ["https://auth.trevorism.com/user/456"]
+        assert service.getUserFromToken(legacyToken("456")).is(User.NULL_USER)
+        assert requested.isEmpty()
     }
 
     @Test
     void testGetUserFromTokenRefusesATokenFromAnUnpublishedKey() {
         List<String> requested = []
         def service = buildService([get: { String url, Map headers -> requested << url; new HeadersHttpResponse("{}") }] as HttpClient)
-        service.tokenVerifier = verifier(LEGACY_SIGNING_KEY)
+        service.tokenVerifier = verifier()
 
         assert service.getUserFromToken(rs256Token(UNPUBLISHED, "123")).is(User.NULL_USER)
         assert requested.isEmpty()
     }
 
-    private static TokenVerifier verifier(String legacySigningKey) {
-        new TokenVerifier(new JwksKeyCache({ -> KEY_SET } as JwksSource, Clock.systemUTC()), legacySigningKey, Clock.systemUTC())
+    private static TokenVerifier verifier() {
+        new TokenVerifier(new JwksKeyCache({ -> KEY_SET } as JwksSource, Clock.systemUTC()), Clock.systemUTC())
     }
 
     private static String rs256Token(KeyPair keyPair, String dbId) {
