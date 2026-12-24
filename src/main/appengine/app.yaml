@@ -1,6 +1,8 @@
 runtime: java25
 service: login
 entrypoint: java -jar login-all.jar
+automatic_scaling:
+  max_concurrent_requests: 20
 handlers:
   - url: /.*
     secure: always
