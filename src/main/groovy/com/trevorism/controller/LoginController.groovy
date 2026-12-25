@@ -9,6 +9,7 @@ import com.trevorism.model.User
 import com.trevorism.service.HandoffService
 import com.trevorism.service.SessionCookieFactory
 import com.trevorism.service.UserSessionService
+import groovy.transform.TypeChecked
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Body
@@ -23,6 +24,7 @@ import org.apache.hc.client5.http.HttpResponseException
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
+@TypeChecked
 @Controller("/api/login")
 class LoginController {
 
