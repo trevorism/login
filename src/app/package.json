@@ -18,7 +18,7 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "vue": "^3.5.48",
-    "vue-router": "^5.7.6",
+    "vue-router": "^5.7.7",
     "vue3-click-away": "^1.2.4",
     "vuestic-ui": "^1.10.3"
   },
@@ -40,13 +40,13 @@
     "postcss": "^8.5.35",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "vue-cli-plugin-vuestic-ui": "~1.0.11"
   },
   "allowScripts": {
     "vue-demi@0.14.10": true,
-    "cypress@16.6.0": true
+    "cypress@16.7.0": true
   },
   "overrides": {
     "glob": "^14.0.9",

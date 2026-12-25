@@ -8,7 +8,7 @@
       </div>
     </div>
     <div v-if="successMessage === ''" class="border-2 rounded-md w-80">
-      <div class="mx-4 mt-4 mb-4 w-full flex justify-between">
+      <div class="mx-4 mt-4 mb-4 flex justify-between">
         <va-button color="success" :disabled="disabled" @click="invokeButton">
           <va-inner-loading :loading="disabled"> Reset my password </va-inner-loading>
         </va-button>
