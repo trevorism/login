@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory
 class DefaultUserSessionService implements UserSessionService {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultUserSessionService.class.getName())
+    private static final String INVALID_RESET_REQUEST = "Invalid reset request"
 
     private HttpClient singletonClient = new JsonHttpClient()
     @Inject
@@ -90,30 +91,36 @@ class DefaultUserSessionService implements UserSessionService {
         if (!user.active) {
             throw new RuntimeException("User is inactive")
         }
-        ForgotPasswordLink forgotPasswordLink = new ForgotPasswordLink(username: user.username, tenantId: forgotPasswordRequest.tenantId)
+        String secret = ResetCode.generateSecret()
+        ForgotPasswordLink forgotPasswordLink = new ForgotPasswordLink(username: user.username,
+                tenantId: forgotPasswordRequest.tenantId, secretHash: ResetCode.hash(secret))
         Repository<ForgotPasswordLink> forgotPasswordLinkRepository = new FastDatastoreRepository<>(ForgotPasswordLink.class, internalHttpClient)
         forgotPasswordLink = forgotPasswordLinkRepository.create(forgotPasswordLink)
 
         ForgotPasswordEmailer forgotPasswordEmailer = new ForgotPasswordEmailer(internalHttpClient)
-        Email email = forgotPasswordEmailer.sendForgotPasswordEmail(forgotPasswordRequest.email, forgotPasswordLink.username, forgotPasswordLink.toResetUrl())
+        Email email = forgotPasswordEmailer.sendForgotPasswordEmail(forgotPasswordRequest.email, forgotPasswordLink.username, forgotPasswordLink.toResetUrl(secret))
         return email != null
     }
 
     @Override
-    void resetPassword(String tenantId, String resetId) {
+    void resetPassword(String tenantId, String code) {
+        ResetCode resetCode = ResetCode.parse(code)
+        if (!resetCode) {
+            throw new RuntimeException(INVALID_RESET_REQUEST)
+        }
         String token = getInternalToken(tenantId)
         SecureHttpClient internalHttpClient = new SecureHttpClientBase(singletonClient, new ObtainTokenFromParameter(token)) {}
         Repository<ForgotPasswordLink> forgotPasswordLinkRepository = new FastDatastoreRepository<>(ForgotPasswordLink.class, internalHttpClient)
-        ForgotPasswordLink link = forgotPasswordLinkRepository.get(resetId)
-        if (!link) {
-            throw new RuntimeException("Invalid reset request")
+        ForgotPasswordLink link = forgotPasswordLinkRepository.get(resetCode.id)
+        if (!link || !resetCode.matches(link.secretHash)) {
+            throw new RuntimeException(INVALID_RESET_REQUEST)
         }
+        forgotPasswordLinkRepository.delete(resetCode.id)
         if (link.expireDate.before(new Date())) {
             throw new RuntimeException("Reset link has expired")
         }
         String toPost = gson.toJson(["username": link.username, "tenantGuid": tenantId])
         internalHttpClient.post("https://auth.trevorism.com/user/reset", toPost)
-        forgotPasswordLinkRepository.delete(resetId)
     }
 
     private String invokeTokenRequest(String json) {

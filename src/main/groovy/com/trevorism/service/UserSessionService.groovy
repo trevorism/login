@@ -16,6 +16,6 @@ interface UserSessionService {
 
     boolean generateForgotPasswordLink(ForgotPasswordRequest forgotPasswordRequest)
 
-    void resetPassword(String tenantId, String resetId)
+    void resetPassword(String tenantId, String code)
 
 }
