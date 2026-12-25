@@ -1,6 +1,7 @@
 package com.trevorism.controller
 
 import com.trevorism.http.async.AsyncHttpClient
+import com.trevorism.model.ResetPasswordRequest
 import com.trevorism.model.ForgotPasswordRequest
 import com.trevorism.model.LoginRequest
 import com.trevorism.model.User
@@ -56,7 +57,7 @@ class LoginControllerTest {
 
     @Test
     void testResetPassword() {
-        loginController.resetPassword("1234592349")
+        loginController.resetPassword(new ResetPasswordRequest(code: "1234592349~secret"))
         assert true
     }
 

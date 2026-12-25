@@ -5,6 +5,7 @@ import com.trevorism.http.async.AsyncJsonHttpClient
 import com.trevorism.model.ForgotPasswordRequest
 import com.trevorism.model.LoginEvent
 import com.trevorism.model.LoginRequest
+import com.trevorism.model.ResetPasswordRequest
 import com.trevorism.model.User
 import com.trevorism.service.HandoffService
 import com.trevorism.service.SessionCookieFactory
@@ -92,18 +93,11 @@ class LoginController {
     }
 
     @Tag(name = "Login Operations")
-    @Operation(summary = "Resets password")
-    @Get(value = "/reset/{resetId}", produces = MediaType.APPLICATION_JSON)
-    String resetPassword(String resetId) {
-        return resetPassword(null, resetId)
-    }
-
-    @Tag(name = "Login Operations")
-    @Operation(summary = "Resets password for a given tenant")
-    @Get(value = "/reset/{tenantId}/{resetId}", produces = MediaType.APPLICATION_JSON)
-    String resetPassword(String tenantId, String resetId) {
+    @Operation(summary = "Redeems a one time reset code and emails a temporary password")
+    @Post(value = "/reset", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
+    String resetPassword(@Body ResetPasswordRequest request) {
         try {
-            userSessionService.resetPassword(tenantId, resetId)
+            userSessionService.resetPassword(request?.tenantId, request?.code)
             return "Password reset successfully. Check your email for your temporary password."
         } catch (Exception e) {
             throw new HttpResponseException(400, e.message)
